@@ -24,6 +24,24 @@ export async function GET(
     .maybeSingle();
 
   if (claimError || !claim) {
+    const { data: archived } = await service
+      .from("private_poap_archive")
+      .select("testnet_tx_hash,testnet_minted_at")
+      .eq("testnet_token_id", tokenId)
+      .not("testnet_minted_at", "is", null)
+      .maybeSingle();
+    if (archived) {
+      return NextResponse.json({
+        name: `Pills · Edición conmemorativa #${tokenId}`,
+        description: "Edición conmemorativa emitida en Stellar Testnet. La ficha del recuerdo está disponible en la colección privada de su titular.",
+        pills: {
+          token_id: tokenId,
+          network: "testnet",
+          minted_at: archived.testnet_minted_at,
+          mint_transaction: archived.testnet_tx_hash,
+        },
+      });
+    }
     return NextResponse.json({ error: "NFT metadata not found" }, { status: 404 });
   }
 
