@@ -96,16 +96,14 @@ export async function updateSession(request: NextRequest) {
   if (path === "/onboarding" && !signedIn) {
     const target = request.nextUrl.clone();
     target.pathname = "/login";
+    target.searchParams.set("next", safeUnifiedPath(request.nextUrl.searchParams.get("next")));
     return NextResponse.redirect(target);
   }
 
   if (path === "/onboarding" && hasUsername) {
     const target = request.nextUrl.clone();
     const next = safeUnifiedPath(request.nextUrl.searchParams.get("next"));
-    const [pathname, search = ""] = next.split("?", 2);
-    target.pathname = pathname;
-    target.search = search ? `?${search}` : "";
-    return NextResponse.redirect(target);
+    return NextResponse.redirect(new URL(next, target));
   }
 
   return response;

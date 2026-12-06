@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const steps = [
-  { number: "01", icon: LogIn, title: "Entra a tu cuenta", intro: <>Presiona <strong>Crear una Pill</strong> e inicia sesión con Google o con tu correo.</>, items: ["Si ya tienes una sesión activa, entrarás directamente al Creator Studio.", "Si es tu primera vez, completa tu nombre de usuario."] },
+  { number: "01", icon: LogIn, title: "Entra a tu cuenta", intro: <>Presiona <strong>Crear una Pill</strong> e ingresa el código que recibas por correo.</>, items: ["Si ya tienes una sesión activa, puedes entrar sin pedir otro código.", "Elige un nombre de usuario la primera vez que uses Creator Studio."] },
   { number: "02", icon: ImagePlus, title: "Completa Detalles", intro: <>En el Creator Studio, selecciona <strong>Nueva Pill</strong> y completa la primera etapa.</>, items: ["Sube una imagen PNG, JPG, WEBP o GIF de hasta 4 MB.", "Escribe el nombre y la descripción.", "Indica fecha y hora de inicio; el término es opcional."] },
   { number: "03", icon: MapPin, title: "Agrega Propiedades", intro: <>Indica dónde ocurrió la experiencia y, si corresponde, quién participó.</>, items: ["Selecciona una ciudad o marca Evento virtual.", "Artistas, organizaciones y sitio web son opcionales.", "Los créditos no entregan permisos de administración."] },
   { number: "04", icon: TicketCheck, title: "Define la Emisión", intro: <>Elige cuántas personas podrán coleccionar esta Pill.</>, items: ["Puedes crear entre 1 y 100 unidades.", "El arte, las fechas y la emisión quedan fijos al enviar.", "El título y la descripción se bloquean después de la primera colección."] },

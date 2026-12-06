@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ensurePrivyWallet } from "@/lib/privy/server";
 import { safeUnifiedPath } from "@/lib/unified-path";
@@ -16,24 +16,27 @@ export async function POST(request: Request) {
       token,
       type: "email",
     });
-    if (error || !data.user) {
+    if (error?.status === 429) {
+      return NextResponse.json({ error: "Hubo demasiados intentos. Espera un momento y vuelve a intentarlo." }, { status: 429 });
+    }
+    const user = data.user;
+    if (error || !user || !data.session) {
       return NextResponse.json({ error: "El código no es válido o ya expiró." }, { status: 400 });
     }
 
-    try {
-      await ensurePrivyWallet(data.user);
-    } catch (walletError) {
-      console.error("Privy wallet provisioning failed after email login", walletError);
-    }
+    after(async () => {
+      try {
+        await ensurePrivyWallet(user);
+      } catch (error) {
+        console.error("Privy wallet provisioning failed after email login", {
+          type: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    });
 
-    const { data: publicProfile } = await supabase
-      .from("public_usernames")
-      .select("username")
-      .eq("user_id", data.user.id)
-      .maybeSingle();
-
-    const next = safeUnifiedPath(typeof requestedNext === "string" ? requestedNext : null);
-    return NextResponse.json({ authenticated: true, next: publicProfile?.username ? next : `/onboarding?next=${encodeURIComponent(next)}` });
+    // The Studio route checks for a username. Collectors can continue with the verified session.
+    const next = safeUnifiedPath(requestedNext, "/collection");
+    return NextResponse.json({ authenticated: true, next }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "No pudimos verificar el código." }, { status: 503 });
   }

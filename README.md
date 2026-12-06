@@ -20,18 +20,15 @@ El prototipo actual funciona con estado local. La integración con Supabase y St
 
 ## Autenticación y datos
 
-El acceso al Creator Studio usa códigos temporales por correo y Google mediante Supabase Auth. La ruta `/studio` está protegida por sesión, `/login` funciona como landing pública y `/onboarding` exige un nombre de usuario antes de crear una Pill.
+Pills usa códigos temporales por correo mediante Supabase Auth. Tras verificar el código, el usuario vuelve al enlace que lo llevó a iniciar sesión. Puede coleccionar sin configurar un perfil. Creator Studio solicita un nombre de usuario la primera vez que se abre.
 
 1. Instala o conecta Supabase al proyecto de Vercel.
 2. Copia `.env.example` a `.env.local` para desarrollo local.
-3. En Supabase Auth, configura el Site URL de producción y agrega estos Redirect URLs:
-   - `http://localhost:3000/auth/callback`
-   - `https://pills.social/auth/callback`
+3. En Supabase Auth, configura el Site URL de producción y conserva activada la confirmación del correo.
 4. Aplica `supabase/migrations/20260923010000_initial_creator_studio.sql`.
 5. Aplica `supabase/migrations/20260923020000_usernames_and_onboarding.sql`.
-6. En **Authentication → Emails → Magic Link**, usa `{{ .Token }}` en la plantilla para enviar el código de seis dígitos.
-7. En **Authentication → Sign In / Providers → Google**, habilita Google y configura las credenciales OAuth.
+6. En **Authentication → Emails**, aplica la plantilla `supabase/templates/magic-link.html` tanto a **Confirm sign up** como a **Magic Link / OTP**. Ambas usan `{{ .Token }}`.
 
-El proveedor de correo incorporado de Supabase permite solo dos mensajes por hora. Antes de producción, conecta SMTP propio en **Authentication → SMTP Settings** y aumenta el límite de correos en **Authentication → Rate Limits**. La plantilla lista para copiar está en `supabase/templates/magic-link.html`.
+Antes de un evento, comprueba el envío a un correo nuevo y a una cuenta existente. Usa SMTP propio con un dominio de envío verificado. En **Authentication → Rate Limits**, revisa la capacidad de envío y verificación según el pico de accesos previsto y compárala con la cuota del proveedor SMTP. La pantalla habilita el reenvío después de 60 segundos.
 
 Las migraciones separan los datos privados del perfil de la identidad pública. El correo permanece exclusivamente en Supabase Auth; `public_usernames` expone solo el nombre de usuario. Las políticas RLS impiden crear campañas o colecciones sin completar ese nombre.

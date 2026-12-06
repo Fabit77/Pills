@@ -17,11 +17,13 @@ export async function POST(request: Request) {
 
     if (error) {
       const rateLimited = error.status === 429 || error.message.toLowerCase().includes("rate limit");
+      const unavailable = (error.status ?? 0) >= 500 || error.code === "email_address_not_authorized";
+      console.warn("Pills email code request failed", { status: error.status, code: error.code });
       return NextResponse.json(
         rateLimited
-          ? { error: "Alcanzamos el límite temporal de correos. Espera antes de solicitar otro código.", code: "email_rate_limit" }
-          : { error: "No pudimos enviar el código. Revisa el correo e inténtalo nuevamente." },
-        { status: rateLimited ? 429 : 400 },
+          ? { error: "Hay un límite temporal de envíos. Espera al menos un minuto antes de pedir otro código.", code: "email_rate_limit" }
+          : { error: unavailable ? "El envío de códigos no está disponible en este momento. Intenta más tarde." : "No pudimos enviar el código. Revisa el correo e inténtalo nuevamente." },
+        { status: rateLimited ? 429 : unavailable ? 503 : 400 },
       );
     }
     return NextResponse.json({ sent: true, email: normalizedEmail });

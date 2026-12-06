@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, BarChart3, FolderHeart, Grid3X3, Mail, PencilRuler, ShieldCheck, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BarChart3, FolderHeart, Grid3X3, Mail, PencilRuler, ShieldCheck, X } from "lucide-react";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -18,25 +18,45 @@ export default function LoginPage() {
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = safeUnifiedPath(searchParams.get("next"));
+  const requestedNext = safeUnifiedPath(
+    searchParams.get("next"),
+    searchParams.get("access") === "creator" ? "/studio" : "/collection",
+  );
+  const requestedAccess = searchParams.has("access") || searchParams.has("error") || searchParams.has("next");
+  const [next, setNext] = useState(requestedNext);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<AuthStep>("email");
-  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<"send" | "verify" | null>(null);
   const [message, setMessage] = useState("");
-  const [signedProfile, setSignedProfile] = useState<{ username: string } | null>(null);
-  const [checkingSession, setCheckingSession] = useState(true);
-  const requestedAccess = searchParams.get("access") === "creator" || Boolean(searchParams.get("error")) || Boolean(searchParams.get("next"));
+  const [resent, setResent] = useState(false);
+  const [resendAt, setResendAt] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [signedIn, setSignedIn] = useState(false);
   const [accessOpen, setAccessOpen] = useState(requestedAccess);
 
   useEffect(() => {
-    fetch("/api/profile/me").then(async (response) => response.ok ? response.json() : null).then((data) => {
-      if (data?.username) {
-        if (requestedAccess) router.replace(next);
-        else setSignedProfile({ username: data.username });
-      }
-    }).catch(() => undefined).finally(() => setCheckingSession(false));
-  }, [next, requestedAccess, router]);
+    const controller = new AbortController();
+    fetch("/api/profile/me", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return;
+        const profile = await response.json();
+        if (typeof profile.username !== "string" || controller.signal.aborted) return;
+        if (requestedAccess) window.location.replace(requestedNext);
+        else setSignedIn(true);
+      }).catch(() => undefined);
+    return () => controller.abort();
+  }, [requestedAccess, requestedNext]);
+
+  useEffect(() => {
+    if (!resendAt || step !== "code") return;
+    const timer = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+      if (remaining === 0) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendAt, step]);
 
   useEffect(() => {
     if (!accessOpen) return;
@@ -52,54 +72,72 @@ function LoginContent() {
     };
   }, [accessOpen]);
 
-  async function openCreatorAccess() {
-    if (signedProfile) {
+  function openCreatorAccess() {
+    if (signedIn) {
       router.push("/studio");
       return;
     }
-    if (checkingSession) {
-      try {
-        const response = await fetch("/api/profile/me", { cache: "no-store" });
-        const profile = response.ok ? await response.json() : null;
-        if (profile?.username) {
-          setSignedProfile({ username: profile.username });
-          router.push("/studio");
-          return;
-        }
-      } catch { /* The login modal remains available when session lookup fails. */ }
-      finally { setCheckingSession(false); }
-    }
+    setNext("/studio");
     setAccessOpen(true);
   }
 
-  const googleError = searchParams.get("error");
-  const visibleMessage = message || (step === "email"
-    ? googleError === "google_unavailable"
-      ? "No pudimos iniciar el acceso con Google. Intenta nuevamente o continúa con tu correo."
-      : googleError === "auth_callback"
-        ? "No pudimos completar el acceso con Google. Intenta nuevamente en esta misma ventana."
-        : ""
-    : "");
+  function startResendCountdown() {
+    setResendAt(Date.now() + 60_000);
+    setSecondsLeft(60);
+  }
 
-  async function requestCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setLoading(true); setMessage("");
+  async function requestCode() {
+    if (pending || (step === "code" && Date.now() < resendAt)) return;
+    setPending("send");
+    setMessage("");
+    setResent(false);
     try {
-      const response = await fetch("/auth/email/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+      const response = await fetch("/auth/email/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "No pudimos enviar el código.");
-      setEmail(result.email); setStep("code");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "No pudimos enviar el código."); }
-    finally { setLoading(false); }
+      if (response.status === 429 && step === "code") startResendCountdown();
+      if (!response.ok) {
+        setMessage(result.error || "No pudimos enviar el código.");
+        return;
+      }
+      setEmail(result.email);
+      setResent(step === "code");
+      setCode("");
+      setStep("code");
+      startResendCountdown();
+    } catch {
+      setMessage("No pudimos enviar el código. Intenta nuevamente.");
+    } finally {
+      setPending(null);
+    }
   }
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setLoading(true); setMessage("");
+    event.preventDefault();
+    if (pending) return;
+    setPending("verify");
+    setMessage("");
+    setResent(false);
     try {
-      const response = await fetch("/auth/email/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, token: code, next }) });
+      const response = await fetch("/auth/email/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, token: code, next }),
+      });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "No pudimos verificar el código.");
-      router.replace(result.next); router.refresh();
-    } catch (error) { setMessage(error instanceof Error ? error.message : "No pudimos verificar el código."); setLoading(false); }
+      if (response.ok && result.authenticated) {
+        // Reload with the new session cookie, including when the destination is served by Fans.
+        window.location.replace(safeUnifiedPath(result.next, next));
+        return;
+      }
+      setMessage(result.error || "No pudimos verificar el código.");
+    } catch {
+      setMessage("No pudimos verificar el código. Intenta nuevamente.");
+    }
+    setPending(null);
   }
 
   return (
@@ -135,33 +173,31 @@ function LoginContent() {
         <div className="creator-login-dialog" role="dialog" aria-modal="true" aria-labelledby="creator-login-title" onMouseDown={(event) => event.stopPropagation()}>
           <button className="creator-login-close" type="button" aria-label="Cerrar acceso" onClick={() => setAccessOpen(false)}><X /></button>
           <article className="access-card creator-v2-access-card">
-            {signedProfile ? <>
-              <span className="access-icon"><Sparkles /></span><span className="eyebrow">TU CUENTA DE CREADOR</span>
-              <h2 id="creator-login-title">Hola, @{signedProfile.username}.</h2>
-              <p>Tu sesión está activa. Continúa creando recuerdos para las experiencias que importan.</p>
-              <a className="primary-button login-submit" href="/studio">Crear coleccionable <ArrowRight size={17} /></a>
-              <a className="back-button" href="/studio">Ir al Creator Studio</a>
-            </> : <><span className="access-icon"><Mail /></span><span className="eyebrow">ACCESO PARA CREADORES</span>
-            <h2 id="creator-login-title">{step === "email" ? "Inicia sesión o crea tu cuenta." : "Revisa tu correo."}</h2>
-            <p>{step === "email" ? "Entra con Google o recibe un código de acceso. No necesitas crear una contraseña." : <>Enviamos un código de acceso a <strong>{email}</strong>.</>}</p>
-            {step === "email" ? <>
-              <a className="google-button" href={`/auth/google?next=${encodeURIComponent(next)}`}><GoogleMark />Continuar con Google</a>
-              <div className="auth-divider"><span>o continúa con correo</span></div>
-              <form onSubmit={requestCode}>
+            <span className="access-icon"><Mail /></span>
+            <h2 id="creator-login-title">{step === "email" ? "Entra a Pills" : "Revisa tu correo"}</h2>
+            <p>{step === "email" ? "Ingresa tu correo para recibir un código de acceso." : <>Enviamos un código a <strong>{email}</strong>.</>}</p>
+            {step === "email" ? (
+              <form onSubmit={(event) => { event.preventDefault(); void requestCode(); }}>
                 <label htmlFor="email">Correo electrónico</label>
-                <div className="email-field"><Mail size={17} /><input id="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@organización.com" autoComplete="email" /></div>
-                {visibleMessage && <p className="form-error">{visibleMessage}</p>}
-                <button className="primary-button login-submit" disabled={loading}>{loading ? "Enviando…" : <>Enviar código <ArrowRight size={17} /></>}</button>
+                <div className="email-field"><Mail size={17} /><input id="email" type="email" required maxLength={254} disabled={Boolean(pending)} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@correo.com" autoComplete="email" /></div>
+                {message && <p className="form-error" role="alert">{message}</p>}
+                <button className="primary-button login-submit" disabled={Boolean(pending)}>{pending === "send" ? "Enviando…" : <>Enviar código <ArrowRight size={17} /></>}</button>
               </form>
-            </> : <form onSubmit={verifyCode} className="code-form">
-              <label htmlFor="code">Código de verificación</label>
-              <input className="code-input" id="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" minLength={6} maxLength={8} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} placeholder="000000" autoFocus />
-              {visibleMessage && <p className="form-error">{visibleMessage}</p>}
-              <button className="primary-button login-submit" disabled={loading || code.length < 6}>{loading ? "Verificando…" : <>Verificar y continuar <ArrowRight size={17} /></>}</button>
-              <button type="button" className="back-button" onClick={() => { setStep("email"); setCode(""); setMessage(""); }}><ArrowLeft size={14} />Cambiar correo</button>
-            </form>}
-            </>}
-            <div className="security-note"><ShieldCheck /><span>Tu correo siempre es privado. Solo tu nombre de usuario será público.</span></div>
+            ) : (
+              <form onSubmit={verifyCode} className="code-form">
+                <label htmlFor="code">Código de verificación</label>
+                <input className="code-input" id="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))} placeholder="000000" autoFocus />
+                {message && <p className="form-error" role="alert">{message}</p>}
+                {resent && <p role="status">Enviamos otro código. Usa el del correo más reciente.</p>}
+                <button className="primary-button login-submit" disabled={Boolean(pending) || code.length < 6}>{pending === "verify" ? "Verificando…" : <>Verificar y entrar <ArrowRight size={17} /></>}</button>
+                <p>Si tarda en llegar, revisa spam o correo no deseado.</p>
+                <button type="button" className="back-button" disabled={Boolean(pending) || secondsLeft > 0} onClick={() => void requestCode()}>
+                  {pending === "send" ? "Reenviando…" : secondsLeft > 0 ? `Reenviar en ${secondsLeft} s` : "Reenviar código"}
+                </button>
+                <button type="button" className="back-button" disabled={Boolean(pending)} onClick={() => { setStep("email"); setCode(""); setMessage(""); }}><ArrowLeft size={14} />Cambiar correo</button>
+              </form>
+            )}
+            <div className="security-note"><ShieldCheck /><span>Tu correo siempre es privado.</span></div>
           </article>
         </div>
       </div>}
@@ -171,8 +207,4 @@ function LoginContent() {
 
 function PillImage({ src, alt, className = "" }: { src: string; alt: string; className?: string }) {
   return <span className={`creator-pill-image ${className}`.trim()}><Image src={src} alt={alt} fill sizes="220px" unoptimized /></span>;
-}
-
-function GoogleMark() {
-  return <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.8 3-4.3 3-7.3Z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.5L15.4 17c-.9.6-2 1-3.4 1a5.8 5.8 0 0 1-5.4-4H3.3v2.6A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.6 14a6 6 0 0 1 0-3.9V7.5H3.3A10 10 0 0 0 2 12c0 1.6.4 3.1 1.3 4.5L6.6 14Z"/><path fill="#EA4335" d="M12 6.1c1.5 0 2.8.5 3.8 1.5l2.9-2.8A9.7 9.7 0 0 0 3.3 7.5l3.3 2.6A5.8 5.8 0 0 1 12 6Z"/></svg>;
 }
