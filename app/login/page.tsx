@@ -5,11 +5,11 @@ import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { PillsLogo } from "@/components/pills-logo";
+import { safeUnifiedPath } from "@/lib/unified-path";
 
 type AuthStep = "email" | "code";
 const fansCollectionUrl = "/collection";
-const fansHomeUrl = process.env.NEXT_PUBLIC_PILLSFANS_URL || "https://fans.pills.social";
-const fansExploreUrl = `${fansHomeUrl}/explore`;
+const fansExploreUrl = "/explore";
 
 export default function LoginPage() {
   return <Suspense fallback={<main className="landing-shell" />}><LoginContent /></Suspense>;
@@ -18,6 +18,7 @@ export default function LoginPage() {
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const next = safeUnifiedPath(searchParams.get("next"));
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<AuthStep>("email");
@@ -25,17 +26,17 @@ function LoginContent() {
   const [message, setMessage] = useState("");
   const [signedProfile, setSignedProfile] = useState<{ username: string } | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const requestedAccess = searchParams.get("access") === "creator" || Boolean(searchParams.get("error"));
+  const requestedAccess = searchParams.get("access") === "creator" || Boolean(searchParams.get("error")) || Boolean(searchParams.get("next"));
   const [accessOpen, setAccessOpen] = useState(requestedAccess);
 
   useEffect(() => {
     fetch("/api/profile/me").then(async (response) => response.ok ? response.json() : null).then((data) => {
       if (data?.username) {
-        if (requestedAccess) router.replace("/studio");
+        if (requestedAccess) router.replace(next);
         else setSignedProfile({ username: data.username });
       }
     }).catch(() => undefined).finally(() => setCheckingSession(false));
-  }, [requestedAccess, router]);
+  }, [next, requestedAccess, router]);
 
   useEffect(() => {
     if (!accessOpen) return;
@@ -94,7 +95,7 @@ function LoginContent() {
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setLoading(true); setMessage("");
     try {
-      const response = await fetch("/auth/email/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, token: code }) });
+      const response = await fetch("/auth/email/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, token: code, next }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No pudimos verificar el código.");
       router.replace(result.next); router.refresh();
@@ -144,7 +145,7 @@ function LoginContent() {
             <h2 id="creator-login-title">{step === "email" ? "Inicia sesión o crea tu cuenta." : "Revisa tu correo."}</h2>
             <p>{step === "email" ? "Entra con Google o recibe un código de acceso. No necesitas crear una contraseña." : <>Enviamos un código de acceso a <strong>{email}</strong>.</>}</p>
             {step === "email" ? <>
-              <a className="google-button" href="/auth/google"><GoogleMark />Continuar con Google</a>
+              <a className="google-button" href={`/auth/google?next=${encodeURIComponent(next)}`}><GoogleMark />Continuar con Google</a>
               <div className="auth-divider"><span>o continúa con correo</span></div>
               <form onSubmit={requestCode}>
                 <label htmlFor="email">Correo electrónico</label>

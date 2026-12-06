@@ -1,12 +1,19 @@
 "use client";
 
 import { ArrowRight, AtSign, Check, LockKeyhole, Sparkles, UserRound } from "lucide-react";
-import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PillsLogo } from "@/components/pills-logo";
+import { safeUnifiedPath } from "@/lib/unified-path";
 
 export default function OnboardingPage() {
+  return <Suspense fallback={<main className="onboarding-shell" />}><OnboardingContent /></Suspense>;
+}
+
+function OnboardingContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const next = safeUnifiedPath(searchParams.get("next"));
   const [username, setUsername] = useState(""); const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState(""); const [bio, setBio] = useState("");
   const [loading, setLoading] = useState(false); const [error, setError] = useState("");
@@ -17,7 +24,7 @@ export default function OnboardingPage() {
       const response = await fetch("/api/profile/onboarding", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, firstName, lastName, bio }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No pudimos guardar tu perfil.");
-      router.replace("/studio"); router.refresh();
+      router.replace(next); router.refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No pudimos guardar tu perfil."); setLoading(false); }
   }
 

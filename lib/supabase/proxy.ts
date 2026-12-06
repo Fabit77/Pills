@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeUnifiedPath } from "@/lib/unified-path";
 
 export async function updateSession(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL;
@@ -100,7 +101,10 @@ export async function updateSession(request: NextRequest) {
 
   if (path === "/onboarding" && hasUsername) {
     const target = request.nextUrl.clone();
-    target.pathname = "/studio";
+    const next = safeUnifiedPath(request.nextUrl.searchParams.get("next"));
+    const [pathname, search = ""] = next.split("?", 2);
+    target.pathname = pathname;
+    target.search = search ? `?${search}` : "";
     return NextResponse.redirect(target);
   }
 

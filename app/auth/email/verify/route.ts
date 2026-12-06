@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ensurePrivyWallet } from "@/lib/privy/server";
+import { safeUnifiedPath } from "@/lib/unified-path";
 
 export async function POST(request: Request) {
   try {
-    const { email, token } = await request.json();
+    const { email, token, next: requestedNext } = await request.json();
     if (typeof email !== "string" || typeof token !== "string" || !/^\d{6,8}$/.test(token)) {
       return NextResponse.json({ error: "Ingresa el código de 6 u 8 dígitos." }, { status: 400 });
     }
@@ -31,7 +32,8 @@ export async function POST(request: Request) {
       .eq("user_id", data.user.id)
       .maybeSingle();
 
-    return NextResponse.json({ authenticated: true, next: publicProfile?.username ? "/studio" : "/onboarding" });
+    const next = safeUnifiedPath(typeof requestedNext === "string" ? requestedNext : null);
+    return NextResponse.json({ authenticated: true, next: publicProfile?.username ? next : `/onboarding?next=${encodeURIComponent(next)}` });
   } catch {
     return NextResponse.json({ error: "No pudimos verificar el código." }, { status: 503 });
   }

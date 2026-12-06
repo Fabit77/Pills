@@ -25,6 +25,7 @@ export async function GET(request: Request) {
       return resetResponse;
     }
     await clearSupabaseSessionCookies();
+    const next = requestUrl.searchParams.get("next");
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL;
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_ANON_KEY;
     if (!supabaseUrl || !supabaseKey) throw new Error("Missing Supabase configuration");
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${origin}/auth/callback`,
+        redirectTo: `${origin}/auth/callback${next ? `?next=${encodeURIComponent(next)}` : ""}`,
         queryParams: { access_type: "offline", prompt: "select_account" },
       },
     });
