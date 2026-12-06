@@ -234,6 +234,9 @@ Cola idempotente para `deploy_wallet`, `mint`, `transfer`, `burn`, `refresh_stat
 - Desplegar un contrato nuevo en mainnet; nunca reutilizar direcciones ni transacciones de testnet.
 - Crear una wallet mainnet por usuario al primer uso en esa red.
 - Remintar únicamente Pills del piloto que cumplan la política de migración y conservar una tabla de correspondencia testnet/mainnet.
+- Incluir el archivo personal de POAPs de `@fabit` en el lote de Mainnet. Emitir una edición conmemorativa por Token ID original, a la wallet Mainnet de esa cuenta. Asignar el Token ID de Stellar por el mecanismo de emisión de Pills y guardar contrato, transacción y hora de cierre del ledger en `private_poap_archive` al confirmar el mint. El registro original sigue siendo el que suma al perfil. No crear un segundo registro de colección para el mismo POAP.
+
+Para consultar el inventario histórico de la wallet y los Momentos publicados o etiquetados, ejecuta `node --env-file=.env.local scripts/import-fabit-poaps.mjs --archive`. Agrega `--apply` para copiar los archivos al bucket privado `private-poap-archive` y guardar el inventario. También se admite un JSON revisado con `poap_token_id` (texto), `name` y `original_date` (AAAA-MM-DD), más `poap_drop_id`, `description` y `artwork_url`. El script valida la cuenta propietaria antes de importar y conserva las fechas y los datos de emisión existentes al repetir una carga.
 - Lanzar por porcentaje, con pausa operativa y reconciliación diaria.
 
 ## Reglas de seguridad antes de mainnet
