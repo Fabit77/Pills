@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
       { source: "/explore", destination: `${fansOrigin}/explore` },
       { source: "/explore/:path*", destination: `${fansOrigin}/explore/:path*` },
       { source: "/profile", destination: `${fansOrigin}/profile` },
+      { source: "/profile/:path*", destination: `${fansOrigin}/profile/:path*` },
       { source: "/collect/:path*", destination: `${fansOrigin}/collect/:path*` },
       { source: "/claim/:path*", destination: `${fansOrigin}/claim/:path*` },
       { source: "/api/collectibles/claim", destination: `${fansOrigin}/api/collectibles/claim` },
